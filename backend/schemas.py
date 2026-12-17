@@ -1,7 +1,14 @@
 import re
 from datetime import datetime
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 from models import PlanType, UserRole, VerificationStatus
 
@@ -11,12 +18,13 @@ def normalize_gh_phone(value: str | None) -> str | None:
     if value is None or value.strip() == "":
         return None
     digits = re.sub(r"[\s\-()]", "", value)
-    if digits.startswith("+"):
-        digits = digits[1:]
+    digits = digits.removeprefix("+")
     if digits.startswith("0") and len(digits) == 10:
         digits = "233" + digits[1:]
     if not re.fullmatch(r"233\d{9}", digits):
-        raise ValueError("Enter a valid Ghana phone number, e.g. 0241234567 or +233241234567")
+        raise ValueError(
+            "Enter a valid Ghana phone number, e.g. 0241234567 or +233241234567"
+        )
     return digits
 
 
@@ -29,6 +37,11 @@ class RegisterRequest(BaseModel):
     # Required when registering as an artisan:
     category_id: int | None = None
     location: str | None = Field(default=None, max_length=80)
+    # Optional growth attribution. Bad values never block signup; the server validates them itself.
+    referral_code: str | None = Field(default=None, max_length=32)
+    attribution_source: str | None = Field(default=None, max_length=30)
+    campaign_code: str | None = Field(default=None, max_length=32)
+    campaign_source: str | None = Field(default=None, max_length=40)
 
     @field_validator("full_name")
     @classmethod
@@ -112,7 +125,7 @@ class DeleteAccountRequest(BaseModel):
     @classmethod
     def confirm_permanent_deletion(cls, value: str) -> str:
         if value != "DELETE":
-            raise ValueError('Type DELETE to confirm account deletion')
+            raise ValueError("Type DELETE to confirm account deletion")
         return value
 
 
@@ -136,7 +149,13 @@ class CategoryOut(BaseModel):
     icon: str | None
 
 
-CONTACT_TOPICS = ["General question", "I need a worker", "I am an artisan", "Report a problem", "Partnership or advertising"]
+CONTACT_TOPICS = [
+    "General question",
+    "I need a worker",
+    "I am an artisan",
+    "Report a problem",
+    "Partnership or advertising",
+]
 
 
 class ContactMessageIn(BaseModel):
@@ -183,7 +202,7 @@ class ContactMessageOut(BaseModel):
 
 
 # ------------------------------------------------------------------ artisans
-from decimal import Decimal  # noqa: E402
+from decimal import Decimal
 
 
 class CategoryMini(BaseModel):
@@ -205,6 +224,7 @@ class PortfolioOut(BaseModel):
 
 class ArtisanCardOut(BaseModel):
     id: int
+    slug: str | None = None
     name: str
     headline: str | None
     category: CategoryMini
@@ -252,6 +272,7 @@ class MyProfileOut(ArtisanDetailOut):
 
 class ProfileUpdate(BaseModel):
     """Every field is optional: only the ones sent are changed."""
+
     category_id: int | None = None
     headline: str | None = Field(default=None, max_length=150)
     bio: str | None = Field(default=None, max_length=2000)
@@ -284,7 +305,9 @@ class ProfileUpdate(BaseModel):
         for item in v:
             name = " ".join(item.split()).title()
             if not 2 <= len(name) <= 80:
-                raise ValueError("Each service area must be between 2 and 80 characters")
+                raise ValueError(
+                    "Each service area must be between 2 and 80 characters"
+                )
             if name not in cleaned:
                 cleaned.append(name)
         if len(cleaned) > 50:
@@ -293,15 +316,19 @@ class ProfileUpdate(BaseModel):
 
     @model_validator(mode="after")
     def price_order(self):
-        if self.price_min is not None and self.price_max is not None and self.price_max < self.price_min:
+        if (
+            self.price_min is not None
+            and self.price_max is not None
+            and self.price_max < self.price_min
+        ):
             raise ValueError("Maximum price cannot be lower than minimum price")
         return self
 
 
 # ------------------------------------------------- service requests, reviews, notifications
-from datetime import date  # noqa: E402
+from datetime import date
 
-from models import RequestStatus  # noqa: E402
+from models import RequestStatus
 
 
 class PersonMini(BaseModel):
@@ -319,7 +346,9 @@ class RequestOut(BaseModel):
     preferred_date: date | None
     created_at: datetime
     updated_at: datetime
-    other_party: PersonMini           # the artisan (for customers) or the customer (for artisans)
+    other_party: (
+        PersonMini  # the artisan (for customers) or the customer (for artisans)
+    )
     photo_count: int
     has_review: bool
 
@@ -336,9 +365,9 @@ class ReviewOut(BaseModel):
     rating: int
     comment: str | None
     created_at: datetime
-    reviewer_name: str                # shown as "Abena M." to protect privacy
+    reviewer_name: str  # shown as "Abena M." to protect privacy
     category: str | None = None
-    artisan_name: str | None = None   # filled for "reviews I wrote"
+    artisan_name: str | None = None  # filled for "reviews I wrote"
 
 
 class ReviewListOut(BaseModel):
@@ -368,11 +397,13 @@ class RequestDetailOut(BaseModel):
     created_at: datetime
     updated_at: datetime
     photos: list[str]
-    viewer_role: str                  # "customer" | "artisan" | "admin"
-    allowed_actions: list[str]        # statuses the viewer may move this request to
+    viewer_role: str  # "customer" | "artisan" | "admin"
+    allowed_actions: list[str]  # statuses the viewer may move this request to
     artisan: PersonMini
     customer: PersonMini
-    other_contact: ContactInfo | None # phone/WhatsApp of the other side (artisan: only after accepting)
+    other_contact: (
+        ContactInfo | None
+    )  # phone/WhatsApp of the other side (artisan: only after accepting)
     review: ReviewOut | None
 
 
