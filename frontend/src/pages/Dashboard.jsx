@@ -210,6 +210,10 @@ export default function Dashboard() {
                 Plans and billing
               </Link>
 
+              <Link to="/dashboard/referrals" className="btn-outline">
+                Referral programme
+              </Link>
+
               {mine && (
                 <Link to={`/artisans/${mine.id}`} className="btn-outline">
                   View public profile
