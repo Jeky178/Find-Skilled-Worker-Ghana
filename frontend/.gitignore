@@ -1,3 +1,7 @@
 node_modules
 dist
 .env
+
+# Environment configuration (keep local; configure production in Vercel)
+.env.*
+!.env.example
