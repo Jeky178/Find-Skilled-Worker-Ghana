@@ -1,4 +1,3 @@
-
 import asyncio
 import logging
 from contextlib import asynccontextmanager
@@ -11,6 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import inspect, text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from config import get_settings
@@ -18,19 +18,21 @@ from database import Base, SessionLocal, engine, get_db
 from models import ArtisanProfile, ServiceCategory, User
 from routers import (
     admin,
+    admin_referrals,
     artisan_me,
     artisans,
     auth,
     billing,
     categories,
     contact,
+    growth,
     notifications,
+    referrals,
     reports,
     requests,
     reviews,
 )
 from services.payments.fulfillment import expire_due_subscriptions
-
 
 settings = get_settings()
 logging.basicConfig(
@@ -89,9 +91,7 @@ async def security_headers(request: Request, call_next):
     response = await call_next(request)
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
-    response.headers.setdefault(
-        "Referrer-Policy", "strict-origin-when-cross-origin"
-    )
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     response.headers.setdefault(
         "Permissions-Policy",
         "camera=(), microphone=(), geolocation=()",
@@ -135,6 +135,9 @@ app.include_router(reviews.router)
 app.include_router(notifications.router)
 app.include_router(reports.router)
 app.include_router(admin.router)
+app.include_router(admin_referrals.router)
+app.include_router(referrals.router)
+app.include_router(growth.router)
 app.include_router(billing.router)
 
 
@@ -142,7 +145,7 @@ app.include_router(billing.router)
 def sitemap(db: Session = Depends(get_db)):
     """Generate a sitemap containing public pages and visible artisan profiles."""
 
-    base_url = "https://www.findskilledworkerghana.com"
+    base_url = "https://findskilledworkerghana.com"
 
     urlset = Element(
         "urlset",
@@ -164,7 +167,7 @@ def sitemap(db: Session = Depends(get_db)):
         SubElement(url, "priority").text = priority
 
     artisan_ids = (
-        db.query(ArtisanProfile.id)
+        db.query(ArtisanProfile.id, ArtisanProfile.slug)
         .join(User, ArtisanProfile.user_id == User.id)
         .join(
             ServiceCategory,
@@ -179,11 +182,11 @@ def sitemap(db: Session = Depends(get_db)):
         .all()
     )
 
-    for (artisan_id,) in artisan_ids:
+    for artisan_id, artisan_slug in artisan_ids:
         url = SubElement(urlset, "url")
-        SubElement(url, "loc").text = (
-            f"{base_url}/artisans/{artisan_id}"
-        )
+        SubElement(
+            url, "loc"
+        ).text = f"{base_url}/artisans/{artisan_slug or artisan_id}"
         SubElement(url, "changefreq").text = "monthly"
         SubElement(url, "priority").text = "0.7"
 
@@ -203,8 +206,7 @@ def sitemap(db: Session = Depends(get_db)):
 async def validation_handler(request: Request, exc: RequestValidationError):
     errors = [
         {
-            "field": ".".join(str(p) for p in e["loc"][1:])
-            or str(e["loc"][-1]),
+            "field": ".".join(str(p) for p in e["loc"][1:]) or str(e["loc"][-1]),
             "message": e["msg"].removeprefix("Value error, "),
         }
         for e in exc.errors()
@@ -220,9 +222,7 @@ async def unhandled_handler(request: Request, exc: Exception):
     # Never leak stack traces to clients.
     return JSONResponse(
         status_code=500,
-        content={
-            "detail": "Something went wrong on our side. Please try again."
-        },
+        content={"detail": "Something went wrong on our side. Please try again."},
     )
 
 
@@ -232,11 +232,12 @@ def ready():
     try:
         with engine.connect() as conn:
             conn.execute(text("SELECT 1"))
-    except Exception:
+    except SQLAlchemyError:
         return JSONResponse(
             status_code=503,
             content={"status": "database unavailable"},
         )
+
     return {"status": "ready"}
 
 
